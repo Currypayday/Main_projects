@@ -1,0 +1,422 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ATM Simulator</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;700&display=swap">
+<style>
+/* Layout: the machine sits on the left, settings and test tasks stack on the right; one column on phones. */
+:root{
+  --bg:#F2F5F4;--fg:#12211E;--muted:#4B5B57;--panel:#FFFFFF;--line:#D3DCD9;--accent:#1F6F66;--accent-fg:#FFFFFF;--amber:#E8A93B;
+  --font-display:'Space Grotesk','Segoe UI',Arial,sans-serif;--font-text:'Inter','Segoe UI',Arial,sans-serif;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0C1714;--fg:#E6EEEB;--muted:#9FB3AD;--panel:#14231F;--line:#254039;--accent:#5CC4B6;--accent-fg:#08201C;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#0C1714;--fg:#E6EEEB;--muted:#9FB3AD;--panel:#14231F;--line:#254039;--accent:#5CC4B6;--accent-fg:#08201C;color-scheme:dark}
+
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--fg);font-family:var(--font-text);font-size:16px;line-height:1.5;padding-block:28px 48px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+.wrap{max-width:1120px;margin:0 auto;display:flex;flex-direction:column;gap:24px}
+h1,h2,h3{font-family:var(--font-display);line-height:1.15;margin:0;text-wrap:balance}
+h1{font-size:clamp(1.75rem,4vw,2.5rem)}
+.lede{margin:8px 0 0;color:var(--muted);max-width:62ch}
+.stage{display:grid;grid-template-columns:minmax(0,560px) minmax(0,1fr);gap:28px;align-items:start}
+@media (max-width:900px){.stage{grid-template-columns:minmax(0,1fr)}}
+
+/* Machine: fixed look, its own tokens so the screen reads like hardware in either page theme. */
+.machine{--scale:1;--s-bg:#0E2420;--s-fg:#F3F6F4;--s-muted:#A9C2BB;--s-btn:#E8A93B;--s-btn-fg:#1A1305;--s-btn2:#1E3A34;--s-line:#3C6259;--s-err:#FFB4A8;
+  background:#1B2623;border:1px solid #33433E;border-radius:22px;padding:16px;display:flex;flex-direction:column;gap:14px;color:#EAF2EF}
+.machine[data-size="1.25"]{--scale:1.25}
+.machine[data-size="1.5"]{--scale:1.5}
+.machine[data-hc="1"]{--s-bg:#000;--s-fg:#FFF;--s-muted:#FFF;--s-btn:#FFE600;--s-btn-fg:#000;--s-btn2:#000;--s-line:#FFF;--s-err:#FF9D9D}
+.screen{position:relative;background:var(--s-bg);color:var(--s-fg);border-radius:12px;padding:18px;min-height:400px;font-size:calc(1rem * var(--scale));display:flex;flex-direction:column;gap:12px;border:2px solid var(--s-line);overflow:hidden}
+.screen h2{font-size:1.55em;outline:none}
+.screen p{margin:0}
+.sub{color:var(--s-muted)}
+.small{font-size:.8em;color:var(--s-muted)}
+.steps{display:flex;gap:6px;font-size:.62em;color:var(--s-muted);flex-wrap:wrap}
+.steps span{padding:2px 8px;border-radius:99px;border:1px solid var(--s-line)}
+.steps span.now{background:var(--s-btn);color:var(--s-btn-fg);border-color:var(--s-btn);font-weight:600}
+.steps span.done{text-decoration:line-through}
+.opts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,9em),1fr));gap:10px}
+.sbtn{font:inherit;font-weight:600;padding:.65em .9em;border-radius:10px;border:2px solid var(--s-line);background:var(--s-btn2);color:var(--s-fg);cursor:pointer;min-height:48px;min-width:0}
+.sbtn.primary{background:var(--s-btn);border-color:var(--s-btn);color:var(--s-btn-fg)}
+.sbtn:hover{filter:brightness(1.12)}
+.dots{display:flex;gap:14px;margin:6px 0}
+.dots i{width:1.1em;height:1.1em;border-radius:50%;border:2px solid var(--s-fg);display:block}
+.dots i.on{background:var(--s-fg)}
+.amt{font-family:var(--font-display);font-size:2.4em;font-variant-numeric:tabular-nums;font-weight:700}
+.msg{color:var(--s-err);font-weight:600;border-left:4px solid var(--s-err);padding-left:10px}
+.note{color:var(--s-btn);font-weight:600}
+.spin{width:2.2em;height:2.2em;border-radius:50%;border:4px solid var(--s-line);border-top-color:var(--s-btn);animation:spin 1s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.summary{display:flex;gap:18px;flex-wrap:wrap;font-variant-numeric:tabular-nums}
+.summary b{font-family:var(--font-display);font-size:1.4em;display:block}
+.overlay{position:absolute;inset:0;background:rgba(0,0,0,.88);display:flex;flex-direction:column;justify-content:center;gap:12px;padding:22px}
+.sbtn:focus-visible,.key:focus-visible,.bbtn:focus-visible{outline:3px solid #fff;outline-offset:2px}
+
+.bays{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.bay{background:#111917;border:1px solid #33433E;border-radius:10px;padding:10px;display:flex;flex-direction:column;gap:8px;min-height:104px;font-size:.8125rem;color:#CFE0DB;min-width:0}
+.bayhead{display:flex;align-items:center;gap:8px;font-weight:600}
+.lamp{width:10px;height:10px;border-radius:50%;background:#46594F;flex:none}
+.bay.on .lamp{background:var(--amber);animation:pulse 1s ease-in-out infinite}
+@keyframes pulse{50%{opacity:.35}}
+.bbtn{font:inherit;font-weight:600;font-size:.8125rem;padding:8px;border-radius:8px;border:0;background:var(--amber);color:#1A1305;cursor:pointer;min-height:40px}
+.hint{color:#8FA7A0}
+.notes{display:flex;flex-wrap:wrap}
+.notes i{display:block;width:34px;height:16px;margin:1px;border-radius:2px;background:#3E8B5B;border:1px solid #A5D8B5}
+.slip{background:#F7F7F2;color:#222;font:11px/1.4 ui-monospace,Menlo,Consolas,monospace;padding:6px;border-radius:2px;overflow-wrap:anywhere}
+
+.keypad{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;max-width:340px;width:100%;margin:0 auto}
+.key{position:relative;font:700 1.3rem var(--font-display);min-height:56px;border-radius:10px;background:#2A3935;color:#EAF2EF;border:1px solid #455852;cursor:pointer}
+.key:hover{background:#34463F}
+.key small{font:600 .75rem var(--font-text);display:block}
+.key.dot::after{content:"";position:absolute;bottom:7px;left:50%;width:6px;height:6px;margin-left:-3px;border-radius:50%;background:currentColor}
+.key.enter{background:#2F7A3E}.key.clear{background:#8A6A1F}.key.cancel{background:#9A3B2E}
+.side{display:flex;flex-direction:column;gap:18px;min-width:0}
+.muted{color:var(--muted)}
+.field{display:flex;flex-direction:column;gap:6px}
+.lbl{font-weight:600;font-size:.9rem}
+.seg{display:flex;flex-wrap:wrap;gap:6px}
+.seg label{cursor:pointer}
+.seg input{position:absolute;opacity:0;pointer-events:none}
+.seg span{display:block;padding:8px 14px;border-radius:8px;border:1px solid var(--line);font-size:.9rem}
+.seg input:checked+span{background:var(--accent);color:var(--accent-fg);border-color:var(--accent);font-weight:600}
+.seg input:focus-visible+span{outline:3px solid var(--accent);outline-offset:2px}
+.row{display:flex;gap:10px;align-items:center;cursor:pointer}
+.row input{width:20px;height:20px;accent-color:var(--accent);flex:none}
+select{font:inherit;padding:8px 10px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--fg);max-width:260px}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+code{font-family:ui-monospace,Menlo,Consolas,monospace;background:var(--bg);padding:1px 6px;border-radius:5px;border:1px solid var(--line)}
+@media (prefers-reduced-motion:reduce){.spin,.bay.on .lamp{animation:none}}
+</style>
+
+</head>
+<body>
+<main class="wrap">
+  <header>
+    <h1>Quick Cash ATM Simulator</h1>
+    <p class="lede">A working prototype of the improvements from our HCI analysis.</p>
+  </header>
+
+  <div class="stage">
+    <section class="machine" id="machine" data-size="1" data-hc="0" aria-label="ATM prototype">
+      <div class="screen" id="screen"></div>
+      <div class="bays">
+        <div class="bay" id="bayCard"></div>
+        <div class="bay" id="bayReceipt"></div>
+        <div class="bay" id="bayCash"></div>
+      </div>
+      <div class="keypad" aria-label="Keypad">
+        <button class="key" data-key="1">1</button><button class="key" data-key="2">2</button><button class="key" data-key="3">3</button>
+        <button class="key" data-key="4">4</button><button class="key dot" data-key="5">5</button><button class="key" data-key="6">6</button>
+        <button class="key" data-key="7">7</button><button class="key" data-key="8">8</button><button class="key" data-key="9">9</button>
+        <button class="key clear" data-key="clear"><small>Clear</small></button><button class="key" data-key="0">0</button><button class="key enter" data-key="enter"><small>Enter</small></button>
+        <button class="key cancel" data-key="cancel" style="grid-column:1/-1"><small>Cancel</small></button>
+      </div>
+    </section>
+
+    <aside class="side">
+      <section class="card">
+        <h2>Accessibility settings</h2>
+        <div class="field">
+          <span class="lbl" id="lbl-size">Text size on screen</span>
+          <div class="seg" role="radiogroup" aria-labelledby="lbl-size">
+            <label><input type="radio" name="size" value="1" checked><span>Normal</span></label>
+            <label><input type="radio" name="size" value="1.25"><span>Large</span></label>
+            <label><input type="radio" name="size" value="1.5"><span>Extra large</span></label>
+          </div>
+        </div>
+        <label class="row"><input type="checkbox" id="hc"><span>High contrast screen</span></label>
+        <label class="row"><input type="checkbox" id="voice"><span>Voice guidance (English only)</span></label>
+        <label class="row"><input type="checkbox" id="sound" checked><span>Key and reminder sounds</span></label>
+        <div class="field">
+          <label class="lbl" for="lang">Language</label>
+          <select id="lang"><option value="en">English</option><option value="tw">Twi (draft)</option></select>
+          
+        </div>
+      </section>
+
+      
+    </aside>
+  </div>
+  <div class="sr" id="announce" aria-live="polite"></div>
+</main>
+
+<script>
+(function(){
+  var LIMIT=1000, WARN_MS=20000, WARN_SECS=10, MAX_TRIES=3, PIN='1234';
+  var $=function(s){return document.querySelector(s)};
+  var S={screen:'welcome',pin:'',amount:'',tries:0,balance:2450,lang:'en',voice:false,sound:true,cardIn:false,cash:0,slip:null,msg:'',note:'',errors:0,t0:null,secs:0,warn:null,idleT:null,warnI:null,remI:null};
+
+  var T={
+    en:{
+      welcome_title:'Welcome',welcome_sub:'Insert your card to begin.',insert:'Insert card',demo:'Demo card. The PIN is 1234.',
+      pin_title:'Enter your PIN',pin_sub:'Use the keypad. Your PIN stays hidden on screen.',cancel:'Cancel',
+      menu_title:'What would you like to do?',fast:'Fast Cash',other:'Other amount',bal:'Check balance',
+      amount_title:'Enter an amount',amount_sub:'Use multiples of GH₵ 10, up to GH₵ 1,000. Press Enter when ready.',back:'Back',
+      confirm_title:'Please confirm',confirm_sub:'Withdraw {a} from your account?',yes:'Confirm',
+      processing_title:'Please wait',processing_sub:'Your request is being processed. Stay at the machine.',
+      balance_title:'Your balance',balance_sub:'This is the money available in your account.',finished:'Finished',
+      takecard_title:'Take your card',takecard_sub:'Your card is in the card slot below. Cash comes next.',
+      takecash_title:'Take your cash',takecash_sub:'Your cash is in the tray below. Count it before you leave.',
+      receipt_title:'Do you want a receipt?',rec_yes:'Yes, print it',rec_no:'No thanks',
+      done_title:'Thank you',done_sub:'Your session has ended. Remember your card and cash.',restart:'Start a new session',
+      retained_title:'Card kept for your safety',retained_sub:'The PIN was entered wrongly three times. Visit your bank branch with your ID to collect the card.',
+      timeout_title:'Are you still there?',timeout_sub:'This session ends in {s} seconds.',more:'I need more time',
+      timeout_end:'Your session ended because there was no activity.',cancelled:'Transaction cancelled.',
+      err_pin:'That PIN is not correct. You have {n} tries left. Enter it again.',
+      err_pin_short:'Your PIN has four digits. Enter all four, then press Enter.',
+      err_amount_empty:'Enter an amount first, then press Enter.',
+      err_amount_step:'That amount is not available. Enter a multiple of GH₵ 10.',
+      err_amount_max:'The limit is GH₵ 1,000 for one withdrawal. Enter a smaller amount.',
+      err_amount_funds:'Your balance is too low for {a}. Enter a smaller amount or check your balance.',
+      time:'Time taken',wrong:'Wrong entries',secs:'s',
+      steps:['Card','PIN','Service','Processing','Collect']
+    },
+    tw:{
+      welcome_title:'Akwaaba',welcome_sub:'Fa wo kaad no hyɛ mu.',insert:'Fa kaad no hyɛ mu',
+      pin_title:'Hyɛ wo PIN no',cancel:'Gyae',menu_title:'Wopɛ sɛ yɛyɛ dɛn?',bal:'Wo sika a aka',
+      takecard_title:'Fa wo kaadi no',takecash_title:'Fa wo sika no',receipt_title:'Wopɛ resiti?',
+      rec_yes:'Aane',rec_no:'Dabi',done_title:'Meda wo ase',err_pin:'Wo PIN no nteɛ. San hyɛ bio.'
+    }
+  };
+  function t(k,v){
+    var s=(T[S.lang]&&T[S.lang][k]!=null)?T[S.lang][k]:(T.en[k]!=null?T.en[k]:k);
+    if(v){for(var x in v){s=s.replace('{'+x+'}',v[x])}}
+    return s;
+  }
+  function money(n){return 'GH₵ '+Number(n).toLocaleString('en-GB')}
+  function money2(n){return 'GH₵ '+Number(n).toLocaleString('en-GB',{minimumFractionDigits:2,maximumFractionDigits:2})}
+
+  /* sound and voice */
+  var ac=null;
+  function beep(f,d){
+    if(!S.sound)return;
+    try{ac=ac||new (window.AudioContext||window.webkitAudioContext)();var o=ac.createOscillator(),g=ac.createGain();
+      o.type='sine';o.frequency.value=f||660;g.gain.value=0.05;o.connect(g);g.connect(ac.destination);o.start();o.stop(ac.currentTime+(d||0.08));}catch(e){}
+  }
+  function speak(text){
+    if(!S.voice||S.lang!=='en')return;
+    try{window.speechSynthesis.cancel();var u=new SpeechSynthesisUtterance(text);u.lang='en-GB';window.speechSynthesis.speak(u);}catch(e){}
+  }
+  function sayScreen(){
+    var txt=[].map.call($('#screen').querySelectorAll('[data-say]'),function(n){return n.textContent}).join('. ');
+    var a=$('#announce');a.textContent='';setTimeout(function(){a.textContent=txt},30);
+    speak(txt);
+  }
+
+  /* rendering */
+  function stepIndex(){
+    return {welcome:0,pin:1,menu:2,amount:2,confirm:2,balance:2,processing:3,takecard:3,takecash:4,receipt:4,done:4,retained:3}[S.screen];
+  }
+  function stepsHtml(){
+    var cur=stepIndex(),labels=T.en.steps;
+    return '<div class="steps" aria-hidden="true">'+labels.map(function(l,i){return '<span class="'+(i===cur?'now':(i<cur?'done':''))+'">'+l+'</span>'}).join('')+'</div>';
+  }
+  function head(title,sub){return '<h2 tabindex="-1" data-say>'+title+'</h2>'+(sub?'<p class="sub" data-say>'+sub+'</p>':'')}
+  function msgHtml(){return S.msg?'<p class="msg" role="alert" data-say>'+S.msg+'</p>':''}
+  function dots(){var h='';for(var i=0;i<4;i++)h+='<i class="'+(i<S.pin.length?'on':'')+'"></i>';return '<div class="dots" role="img" aria-label="'+S.pin.length+' of 4 digits entered">'+h+'</div>'}
+
+  function screenHtml(){
+    var h=stepsHtml();
+    switch(S.screen){
+      case 'welcome':
+        h+=head(t('welcome_title'),t('welcome_sub'))+'<div class="opts"><button class="sbtn primary" data-act="insert" data-focus>'+t('insert')+'</button></div><p class="small">'+t('demo')+'</p>';break;
+      case 'pin':
+        h+=head(t('pin_title'),t('pin_sub'))+dots()+msgHtml()+'<div class="opts"><button class="sbtn" data-act="cancel">'+t('cancel')+'</button></div>';break;
+      case 'menu':
+        h+=head(t('menu_title'))+'<p class="lbl2 sub">'+t('fast')+'</p><div class="opts">'+[50,100,200,500].map(function(a){return '<button class="sbtn primary" data-act="fast" data-v="'+a+'">'+money(a)+'</button>'}).join('')+'</div>'+
+          '<div class="opts"><button class="sbtn" data-act="other">'+t('other')+'</button><button class="sbtn" data-act="balance">'+t('bal')+'</button><button class="sbtn" data-act="cancel">'+t('cancel')+'</button></div>'+msgHtml();break;
+      case 'amount':
+        h+=head(t('amount_title'),t('amount_sub'))+'<p class="amt">GH₵ '+(S.amount||'0')+'</p>'+msgHtml()+'<div class="opts"><button class="sbtn" data-act="back">'+t('back')+'</button><button class="sbtn" data-act="cancel">'+t('cancel')+'</button></div>';break;
+      case 'confirm':
+        h+=head(t('confirm_title'),t('confirm_sub',{a:money(S.amount)}))+'<p class="amt">'+money(S.amount)+'</p><div class="opts"><button class="sbtn primary" data-act="confirm" data-focus>'+t('yes')+'</button><button class="sbtn" data-act="back">'+t('back')+'</button></div>';break;
+      case 'processing':
+        h+=head(t('processing_title'),t('processing_sub'))+'<div class="spin" aria-hidden="true"></div>';break;
+      case 'balance':
+        h+=head(t('balance_title'),t('balance_sub'))+'<p class="amt">'+money2(S.balance)+'</p><div class="opts"><button class="sbtn primary" data-act="finishbal" data-focus>'+t('finished')+'</button></div>';break;
+      case 'takecard':
+        h+=head(t('takecard_title'),t('takecard_sub'))+(S.note?'<p class="note" data-say>'+S.note+'</p>':'');break;
+      case 'takecash':
+        h+=head(t('takecash_title'),t('takecash_sub'))+'<p class="amt">'+money(S.cash)+'</p>';break;
+      case 'receipt':
+        h+=head(t('receipt_title'))+'<div class="opts"><button class="sbtn primary" data-act="recyes" data-focus>'+t('rec_yes')+'</button><button class="sbtn" data-act="recno">'+t('rec_no')+'</button></div>';break;
+      case 'done':
+        h+=head(t('done_title'),t('done_sub'))+'<div class="summary"><div><b>'+S.secs+' '+t('secs')+'</b>'+t('time')+'</div><div><b>'+S.errors+'</b>'+t('wrong')+'</div></div><div class="opts"><button class="sbtn primary" data-act="restart" data-focus>'+t('restart')+'</button></div>';break;
+      case 'retained':
+        h+=head(t('retained_title'),t('retained_sub'))+'<div class="opts"><button class="sbtn primary" data-act="restart" data-focus>'+t('restart')+'</button></div>';break;
+    }
+    if(S.warn!=null){
+      h+='<div class="overlay" role="alertdialog" aria-labelledby="wt"><h2 id="wt">'+t('timeout_title')+'</h2><p>'+t('timeout_sub',{s:'<b id="warnSecs">'+S.warn+'</b>'})+'</p><button class="sbtn primary" data-act="more" data-focus>'+t('more')+'</button></div>';
+    }
+    return h;
+  }
+
+  function baysHtml(){
+    var c=S.screen,card='<div class="bayhead"><span class="lamp"></span>Card slot</div>',cash='<div class="bayhead"><span class="lamp"></span>Cash tray</div>',rec='<div class="bayhead"><span class="lamp"></span>Receipt</div>';
+    if(c==='welcome')card+='<button class="bbtn" data-act="insert">Insert card</button>';
+    else if(c==='takecard')card+='<button class="bbtn" data-act="takecard" data-focus>Take card</button>';
+    else card+='<span class="hint">'+(S.cardIn?'Card inside':'Empty')+'</span>';
+    if(c==='takecash'){
+      var n=Math.min(10,Math.max(1,Math.round(S.cash/50))),notes='';for(var i=0;i<n;i++)notes+='<i></i>';
+      cash+='<div class="notes" aria-hidden="true">'+notes+'</div><button class="bbtn" data-act="takecash" data-focus>Take cash</button>';
+    } else cash+='<span class="hint">Empty</span>';
+    if(S.slip)rec+='<div class="slip">'+S.slip+'</div>'; else rec+='<span class="hint">Empty</span>';
+    return {card:card,cash:cash,rec:rec};
+  }
+
+  function render(focus){
+    var el=$('#screen');el.innerHTML=screenHtml();
+    var b=baysHtml();
+    $('#bayCard').innerHTML=b.card;$('#bayCash').innerHTML=b.cash;$('#bayReceipt').innerHTML=b.rec;
+    $('#bayCard').className='bay'+(S.screen==='takecard'?' on':'');
+    $('#bayCash').className='bay'+(S.screen==='takecash'?' on':'');
+    if(focus){
+      var f=document.querySelector('#machine [data-focus]')||el.querySelector('h2');
+      if(f)try{f.focus({preventScroll:true})}catch(e){}
+    }
+  }
+
+  function go(screen,opts){
+    opts=opts||{};
+    S.screen=screen;S.msg='';
+    clearInterval(S.remI);
+    render(!opts.quiet);
+    if(!opts.quiet)sayScreen();
+    resetIdle();
+    if(screen==='takecard'||screen==='takecash'){
+      beep(880,0.15);
+      if(S.sound)S.remI=setInterval(function(){beep(880,0.15)},4000);
+    }
+  }
+  function fail(key,vars){
+    S.errors++;S.msg=t(key,vars);render(false);beep(220,0.25);sayScreen();
+  }
+
+  /* inactivity warning */
+  function resetIdle(){
+    clearTimeout(S.idleT);clearInterval(S.warnI);
+    if(S.warn!=null){S.warn=null;render(false)}
+    if(['pin','menu','amount','confirm','balance','receipt'].indexOf(S.screen)>-1){
+      S.idleT=setTimeout(startWarn,WARN_MS);
+    }
+  }
+  function startWarn(){
+    S.warn=WARN_SECS;render(true);sayScreen();beep(520,0.2);
+    S.warnI=setInterval(function(){
+      S.warn--;
+      if(S.warn<=0){clearInterval(S.warnI);S.warn=null;endSession()}
+      else{var n=$('#warnSecs');if(n)n.textContent=S.warn}
+    },1000);
+  }
+  function endSession(){
+    S.pin='';S.amount='';S.note=t('timeout_end');
+    if(S.cardIn)go('takecard');else go('welcome');
+  }
+
+  /* flow */
+  function reset(){S.pin='';S.amount='';S.tries=0;S.cardIn=false;S.cash=0;S.slip=null;S.note='';S.errors=0;S.t0=null;go('welcome')}
+  function startAmount(n){
+    if(n>S.balance){S.amount=String(n);return fail('err_amount_funds',{a:money(n)})}
+    S.amount=String(n);go('confirm');
+  }
+  function submitAmount(){
+    var n=parseInt(S.amount||'0',10);
+    if(!S.amount||n===0)return fail('err_amount_empty');
+    if(n%10)return fail('err_amount_step');
+    if(n>LIMIT)return fail('err_amount_max');
+    if(n>S.balance)return fail('err_amount_funds',{a:money(n)});
+    go('confirm');
+  }
+  function submitPin(){
+    if(S.pin.length<4)return fail('err_pin_short');
+    if(S.pin===PIN){S.tries=0;S.pin='';go('menu');beep(990,0.1);return}
+    S.tries++;S.pin='';
+    if(S.tries>=MAX_TRIES){S.cardIn=false;go('retained');beep(220,0.4);return}
+    fail('err_pin',{n:MAX_TRIES-S.tries});
+  }
+  function cancelAll(){
+    if(S.screen==='welcome'||S.screen==='processing'||S.screen==='takecard'||S.screen==='takecash')return;
+    S.pin='';S.amount='';S.note=t('cancelled');
+    if(S.cardIn)go('takecard');else go('welcome');
+  }
+  function withdraw(){
+    var n=parseInt(S.amount,10);go('processing');
+    setTimeout(function(){
+      S.balance-=n;S.cash=n;
+      S.slip='ATM WITHDRAWAL<br>'+new Date().toLocaleString('en-GB')+'<br>Amount '+money2(n)+'<br>Balance '+money2(S.balance);
+      S.note='';go('takecard');
+    },1600);
+  }
+  function finishSession(){
+    S.secs=S.t0?Math.round((Date.now()-S.t0)/1000):0;
+    go('done');
+  }
+  function press(k){
+    beep(660,0.06);
+    resetIdle();
+    if(k==='cancel')return cancelAll();
+    if(S.screen==='pin'){
+      if(k==='clear'){S.pin=''}
+      else if(k==='enter'){return submitPin()}
+      else if(k==='back'){S.pin=S.pin.slice(0,-1)}
+      else if(S.pin.length<4){S.pin+=k}
+      S.msg='';render(false);
+    } else if(S.screen==='amount'){
+      if(k==='clear'){S.amount=''}
+      else if(k==='enter'){return submitAmount()}
+      else if(k==='back'){S.amount=S.amount.slice(0,-1)}
+      else if(S.amount.length<4){S.amount+=k}
+      S.msg='';render(false);
+    }
+  }
+
+  var acts={
+    insert:function(){S.cardIn=true;S.t0=Date.now();S.errors=0;S.tries=0;S.note='';go('pin')},
+    cancel:cancelAll,
+    fast:function(el){startAmount(parseInt(el.getAttribute('data-v'),10))},
+    other:function(){S.amount='';go('amount')},
+    balance:function(){go('balance')},
+    back:function(){S.amount='';go('menu')},
+    confirm:withdraw,
+    finishbal:function(){S.note='';go('takecard')},
+    takecard:function(){S.note='';S.cardIn=false;clearInterval(S.remI);if(S.cash>0)go('takecash');else finishSession()},
+    takecash:function(){S.cash=0;clearInterval(S.remI);go('receipt')},
+    recyes:function(){finishSession()},
+    recno:function(){S.slip=null;finishSession()},
+    restart:reset,
+    more:function(){resetIdle()}
+  };
+
+  /* events */
+  document.addEventListener('click',function(e){
+    var a=e.target.closest('[data-act]');
+    if(a&&acts[a.getAttribute('data-act')]){resetIdle();beep(660,0.06);acts[a.getAttribute('data-act')](a);return}
+    var k=e.target.closest('[data-key]');
+    if(k)press(k.getAttribute('data-key'));
+  });
+  document.addEventListener('keydown',function(e){
+    var tag=(e.target&&e.target.tagName)||'';
+    if(tag==='SELECT'||tag==='INPUT'||tag==='BUTTON')return;
+    if(/^[0-9]$/.test(e.key))press(e.key);
+    else if(e.key==='Enter')press('enter');
+    else if(e.key==='Backspace')press('back');
+    else if(e.key==='Escape')press('cancel');
+  });
+  var m=$('#machine');
+  m.addEventListener('pointerdown',function(){if(S.warn==null)resetIdle()});
+
+  document.querySelectorAll('input[name="size"]').forEach(function(r){r.addEventListener('change',function(){m.setAttribute('data-size',r.value)})});
+  $('#hc').addEventListener('change',function(e){m.setAttribute('data-hc',e.target.checked?'1':'0')});
+  $('#voice').addEventListener('change',function(e){S.voice=e.target.checked;if(S.voice)sayScreen();else{try{window.speechSynthesis.cancel()}catch(x){}}});
+  $('#sound').addEventListener('change',function(e){S.sound=e.target.checked;if(!S.sound)clearInterval(S.remI)});
+  $('#lang').addEventListener('change',function(e){S.lang=e.target.value;render(false);sayScreen()});
+
+  render(false);
+})();
+</script>
+
+</body>
+</html>
